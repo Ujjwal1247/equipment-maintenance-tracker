@@ -41,6 +41,7 @@ The full list is in `docs/project_proposal.md`.
 ## Software Architecture
 
 `main.c` handles only the menu and workflow. All logic is in separate modules, and no global variables are used.
+![Architecture diagram](docs/architecture.png)
 
 ```mermaid
 flowchart TD
