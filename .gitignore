@@ -5,3 +5,4 @@ build/
 core
 .vscode/
 .idea/
+data/equipment.txt
