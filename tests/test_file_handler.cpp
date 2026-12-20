@@ -127,3 +127,199 @@ TEST_F(FileHandlerTest, SaveToMissingFolderReportsOpenError)
     EXPECT_EQ(RESULT_FILE_OPEN_ERROR,
               saveEquipmentToFile(&list, "build/no_such_folder/data.txt"));
 }
+/* ---- loadEquipmentFromFile: valid files ---- */
+TEST_F(FileHandlerTest, LoadReadsAllRecords)
+{
+    EXPECT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90\n"
+                                  "AIR-02|Air Compressor|2026|10|20|60\n"));
+    EXPECT_EQ(2, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadParsesAllFields)
+{
+    ASSERT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90\n"));
+    ASSERT_EQ(1, list.count);
+
+    EXPECT_STREQ("CNC-01", list.items[0].id);
+    EXPECT_STREQ("CNC Lathe", list.items[0].name);
+    EXPECT_EQ(2026, list.items[0].lastServiceDate.year);
+    EXPECT_EQ(9, list.items[0].lastServiceDate.month);
+    EXPECT_EQ(10, list.items[0].lastServiceDate.day);
+    EXPECT_EQ(90, list.items[0].serviceIntervalDays);
+}
+
+TEST_F(FileHandlerTest, LoadEmptyFileGivesEmptyList)
+{
+    EXPECT_EQ(RESULT_OK, loadText(""));
+    EXPECT_EQ(0, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadIgnoresBlankLines)
+{
+    EXPECT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90\n"
+                                  "\n\n"
+                                  "AIR-02|Air Compressor|2026|10|20|60\n"));
+    EXPECT_EQ(2, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadAcceptsLastLineWithoutNewline)
+{
+    EXPECT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90"));
+    EXPECT_EQ(1, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadAcceptsWindowsLineEndings)
+{
+    ASSERT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90\r\n"
+                                  "AIR-02|Air Compressor|2026|10|20|60\r\n"));
+    EXPECT_EQ(2, list.count);
+    EXPECT_EQ(90, list.items[0].serviceIntervalDays);
+}
+
+TEST_F(FileHandlerTest, LoadAcceptsMaximumLengthIdAndName)
+{
+    std::string line = std::string(ID_LENGTH - 1, 'A') + "|" +
+                       std::string(NAME_LENGTH - 1, 'N') + "|2026|9|10|90\n";
+
+    EXPECT_EQ(RESULT_OK, loadText(line));
+    EXPECT_EQ(1, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadAcceptsExactlyMaxRecords)
+{
+    EXPECT_EQ(RESULT_OK, loadText(buildRecords(MAX_EQUIPMENT)));
+    EXPECT_EQ(MAX_EQUIPMENT, list.count);
+}
+
+TEST_F(FileHandlerTest, LoadReplacesExistingContents)
+{
+    addMachine("OLD-01", "Old Machine", {1, 1, 2026}, 30);
+
+    ASSERT_EQ(RESULT_OK, loadText("CNC-01|CNC Lathe|2026|9|10|90\n"
+                                  "AIR-02|Air Compressor|2026|10|20|60\n"));
+    EXPECT_EQ(2, list.count);
+    EXPECT_STREQ("CNC-01", list.items[0].id);
+}
+
+/* ---- loadEquipmentFromFile: error cases ---- */
+TEST_F(FileHandlerTest, LoadMissingFileReportsOpenError)
+{
+    EXPECT_EQ(RESULT_FILE_OPEN_ERROR,
+              loadEquipmentFromFile(&list, "build/no_such_file.txt"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsNullList)
+{
+    EXPECT_EQ(RESULT_NULL_POINTER, loadEquipmentFromFile(NULL, path_.c_str()));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsNullPath)
+{
+    EXPECT_EQ(RESULT_NULL_POINTER, loadEquipmentFromFile(&list, NULL));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsTooFewFields)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR, loadText("CNC-01|CNC Lathe|2026|9|10\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsTooManyFields)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|2026|9|10|90|extra\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsNonNumericYear)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|abc|9|10|90\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsInvalidDate)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|2026|4|31|90\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsInvalidInterval)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|2026|9|10|0\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsEmptyId)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("|CNC Lathe|2026|9|10|90\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsEmptyName)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01||2026|9|10|90\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsTooLongId)
+{
+    std::string line = std::string(ID_LENGTH, 'A') + "|CNC Lathe|2026|9|10|90\n";
+
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR, loadText(line));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsTooLongName)
+{
+    std::string line = "CNC-01|" + std::string(NAME_LENGTH, 'N') + "|2026|9|10|90\n";
+
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR, loadText(line));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsDuplicateIds)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|2026|9|10|90\n"
+                       "CNC-01|Other Machine|2026|10|20|60\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsOverlongLine)
+{
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR, loadText(std::string(300, 'A') + "\n"));
+}
+
+TEST_F(FileHandlerTest, LoadRejectsMoreThanMaxRecords)
+{
+    EXPECT_EQ(RESULT_STORAGE_FULL, loadText(buildRecords(MAX_EQUIPMENT + 1)));
+}
+
+TEST_F(FileHandlerTest, LoadKeepsExistingListWhenFileInvalid)
+{
+    addMachine("KEEP-01", "Keep Me", {1, 1, 2026}, 30);
+
+    EXPECT_EQ(RESULT_FILE_FORMAT_ERROR,
+              loadText("CNC-01|CNC Lathe|2026|9|10|90\n"
+                       "this line is broken\n"));
+
+    ASSERT_EQ(1, list.count);
+    EXPECT_STREQ("KEEP-01", list.items[0].id);
+}
+
+/* ---- round trip ---- */
+TEST_F(FileHandlerTest, SaveThenLoadRestoresSameData)
+{
+    addMachine("CNC-01", "CNC Lathe", {10, 9, 2026}, 90);
+    addMachine("AIR-02", "Air Compressor", {20, 10, 2026}, 60);
+    ASSERT_EQ(RESULT_OK, saveEquipmentToFile(&list, path_.c_str()));
+
+    EquipmentList loaded;
+    initEquipmentList(&loaded);
+    ASSERT_EQ(RESULT_OK, loadEquipmentFromFile(&loaded, path_.c_str()));
+
+    ASSERT_EQ(list.count, loaded.count);
+    for (int i = 0; i < list.count; i++) {
+        EXPECT_STREQ(list.items[i].id, loaded.items[i].id);
+        EXPECT_STREQ(list.items[i].name, loaded.items[i].name);
+        EXPECT_EQ(list.items[i].lastServiceDate.year, loaded.items[i].lastServiceDate.year);
+        EXPECT_EQ(list.items[i].lastServiceDate.month, loaded.items[i].lastServiceDate.month);
+        EXPECT_EQ(list.items[i].lastServiceDate.day, loaded.items[i].lastServiceDate.day);
+        EXPECT_EQ(list.items[i].serviceIntervalDays, loaded.items[i].serviceIntervalDays);
+    }
+}
